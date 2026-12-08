@@ -1,0 +1,273 @@
+<html><head><title>PC Minutes</title>
+<HTA:APPLICATION ID="PCMinutesApp" APPLICATIONNAME="PC Minutes" BORDER="thin" CAPTION="yes" SCROLL="no" SHOWINTASKBAR="yes" SINGLEINSTANCE="yes"/>
+<style>
+body{font-family:Segoe UI,sans-serif;background:#121212;color:#fff;text-align:center;padding:16px 18px;margin:0;user-select:none}
+.sub{color:#aaa;font-size:12px;letter-spacing:0.5px}
+.mins{font-size:40px;font-weight:bold;margin:4px 0}
+.row{margin-top:8px}
+button,input{font-family:Segoe UI,sans-serif;background:#242424;color:#fff;border:1px solid #444;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer}
+button:hover{background:#323232}
+button:disabled{opacity:0.5;cursor:default}
+button.active{background:#1f6feb;border-color:#58a6ff}
+button.start{background:#238636;border-color:#2ea043;font-weight:bold}
+button.start:hover{background:#2ea043}
+button.start:disabled:hover{background:#238636}
+input{width:52px;text-align:center;cursor:text}
+.divider{border-top:1px solid #2a2a2a;margin:14px 0 12px}
+.timer-val{font-size:28px;font-weight:bold;margin:6px 0 2px;color:#79c0ff}
+.timer-status{color:#8b949e;font-size:11px;min-height:15px}
+.alert-banner{display:none;margin-top:10px;padding:8px;border-radius:6px;background:#3b1616;border:1px solid #f85149;color:#ff7b72;font-weight:bold;font-size:13px}
+</style>
+<script language="VBScript">
+Dim fso, sh, logPath, totalMins, remainingSecs, timerRunning, selectedMins, blinkState
+Set fso = CreateObject("Scripting.FileSystemObject")
+Set sh = CreateObject("WScript.Shell")
+logPath = sh.ExpandEnvironmentStrings("%USERPROFILE%\pc_minutes.txt")
+selectedMins = 5
+remainingSecs = 300
+timerRunning = False
+blinkState = False
+
+Sub Window_OnLoad
+  window.resizeTo 360, 425
+  totalMins = 0
+  If fso.FileExists(logPath) Then
+    On Error Resume Next
+    Dim f, rawVal
+    Set f = fso.OpenTextFile(logPath, 1)
+    If Not f.AtEndOfStream Then
+      rawVal = Trim(f.ReadAll)
+      If IsNumeric(rawVal) Then
+        totalMins = CLng(rawVal)
+        If totalMins < 0 Then totalMins = 0
+      End If
+    End If
+    f.Close
+    On Error GoTo 0
+  End If
+  UpdateTotalUI
+  UpdateTimerUI
+  window.setInterval "TickMinute", 60000
+  window.setInterval "TickCountdown", 1000
+End Sub
+
+Sub TickMinute
+  totalMins = totalMins + 1
+  SaveMins
+  UpdateTotalUI
+End Sub
+
+Sub SaveMins
+  On Error Resume Next
+  Dim f
+  Set f = fso.OpenTextFile(logPath, 2, True)
+  f.Write CStr(totalMins)
+  f.Close
+  On Error GoTo 0
+End Sub
+
+Sub ResetMins
+  If MsgBox("Reset total PC time to 0 min?", vbYesNo + vbQuestion, "PC Minutes") = vbYes Then
+    totalMins = 0
+    SaveMins
+    UpdateTotalUI
+  End If
+End Sub
+
+Sub UpdateTotalUI
+  document.getElementById("count").innerText = totalMins & " min"
+End Sub
+
+Sub PickPreset(mins)
+  selectedMins = mins
+  document.getElementById("customMins").value = mins
+  remainingSecs = mins * 60
+  timerRunning = False
+  HideAlert
+  HighlightPreset mins
+  UpdateTimerUI
+End Sub
+
+Sub HighlightPreset(mins)
+  Dim ids, i, el
+  ids = Array("p5", "p10", "p15", "p25")
+  For i = 0 To UBound(ids)
+    Set el = document.getElementById(ids(i))
+    If mins = 5 And ids(i) = "p5" Then
+      el.className = "active"
+    ElseIf mins = 10 And ids(i) = "p10" Then
+      el.className = "active"
+    ElseIf mins = 15 And ids(i) = "p15" Then
+      el.className = "active"
+    ElseIf mins = 25 And ids(i) = "p25" Then
+      el.className = "active"
+    Else
+      el.className = ""
+    End If
+  Next
+End Sub
+
+Sub CustomInputKeyPress
+  If window.event.keyCode = 13 Then
+    window.event.returnValue = False
+    StartTimer
+  End If
+End Sub
+
+Sub StartTimer
+  Dim customVal, parsedMins
+  customVal = Trim(document.getElementById("customMins").value)
+  If IsNumeric(customVal) Then
+    parsedMins = CLng(customVal)
+    If parsedMins > 0 Then
+      If parsedMins > 999 Then parsedMins = 999
+      If parsedMins <> selectedMins Or remainingSecs <= 0 Then
+        selectedMins = parsedMins
+        remainingSecs = selectedMins * 60
+        document.getElementById("customMins").value = selectedMins
+        HighlightPreset selectedMins
+      End If
+    Else
+      document.getElementById("customMins").value = selectedMins
+    End If
+  Else
+    document.getElementById("customMins").value = selectedMins
+  End If
+  HideAlert
+  timerRunning = True
+  UpdateTimerUI
+End Sub
+
+Sub PauseTimer
+  timerRunning = False
+  UpdateTimerUI
+End Sub
+
+Sub ResetTimer
+  timerRunning = False
+  HideAlert
+  remainingSecs = selectedMins * 60
+  UpdateTimerUI
+End Sub
+
+Sub DismissAlert
+  HideAlert
+  ResetTimer
+End Sub
+
+Sub RestartTimer
+  HideAlert
+  remainingSecs = selectedMins * 60
+  timerRunning = True
+  UpdateTimerUI
+End Sub
+
+Sub HideAlert
+  blinkState = False
+  document.getElementById("alertBox").style.display = "none"
+  document.getElementById("timerDisplay").style.color = "#79c0ff"
+End Sub
+
+Sub TickCountdown
+  If timerRunning Then
+    If remainingSecs > 1 Then
+      remainingSecs = remainingSecs - 1
+      UpdateTimerUI
+    Else
+      remainingSecs = 0
+      timerRunning = False
+      UpdateTimerUI
+      TriggerAlert
+    End If
+  ElseIf document.getElementById("alertBox").style.display = "block" Then
+    blinkState = Not blinkState
+    If blinkState Then
+      document.getElementById("timerDisplay").style.color = "#ff7b72"
+    Else
+      document.getElementById("timerDisplay").style.color = "#ffd33d"
+    End If
+  End If
+End Sub
+
+Sub TriggerAlert
+  document.getElementById("alertBox").style.display = "block"
+  document.getElementById("timerStatus").innerText = "Time's up!"
+  document.title = "Time's up! - PC Minutes"
+  On Error Resume Next
+  self.focus
+  sh.AppActivate "PC Minutes"
+  sh.Run "powershell -NoProfile -WindowStyle Hidden -Command ""$p='C:\Windows\Media\chimes.wav'; if(Test-Path $p){(New-Object Media.SoundPlayer $p).PlaySync()}else{[System.Media.SystemSounds]::Exclamation.Play(); Start-Sleep -Milliseconds 600}; [console]::beep(880, 300)""", 0, False
+  On Error GoTo 0
+End Sub
+
+Sub UpdateTimerUI
+  Dim minsPart, secsPart, mStr, sStr, timeText, startBtn, pauseBtn, statusEl
+  minsPart = Int(remainingSecs / 60)
+  secsPart = remainingSecs Mod 60
+  If minsPart < 10 Then mStr = "0" & CStr(minsPart) Else mStr = CStr(minsPart)
+  If secsPart < 10 Then sStr = "0" & CStr(secsPart) Else sStr = CStr(secsPart)
+  timeText = mStr & ":" & sStr
+  document.getElementById("timerDisplay").innerText = timeText
+
+  Set startBtn = document.getElementById("startBtn")
+  Set pauseBtn = document.getElementById("pauseBtn")
+  Set statusEl = document.getElementById("timerStatus")
+
+  If timerRunning Then
+    startBtn.disabled = True
+    startBtn.innerText = "Running"
+    pauseBtn.disabled = False
+    statusEl.innerText = "Counting down..."
+    document.title = timeText & " - PC Minutes"
+  Else
+    startBtn.disabled = False
+    pauseBtn.disabled = True
+    If remainingSecs = 0 And document.getElementById("alertBox").style.display = "block" Then
+      startBtn.innerText = "Start"
+      statusEl.innerText = "Time's up!"
+      document.title = "Time's up! - PC Minutes"
+    ElseIf remainingSecs < selectedMins * 60 And remainingSecs > 0 Then
+      startBtn.innerText = "Resume"
+      statusEl.innerText = "Paused"
+      document.title = timeText & " (Paused) - PC Minutes"
+    Else
+      startBtn.innerText = "Start"
+      statusEl.innerText = "Ready"
+      document.title = "PC Minutes"
+    End If
+  End If
+End Sub
+</script>
+</head>
+<body>
+  <div class="sub">TIME ON PC</div>
+  <div id="count" class="mins">0 min</div>
+  <div class="sub">Auto-saves every minute</div>
+  <div class="row"><button onclick="ResetMins">Reset PC Time</button></div>
+
+  <div class="divider"></div>
+
+  <div class="sub">AUTO TIMER</div>
+  <div class="row">
+    <button id="p5" class="active" onclick="PickPreset 5">5m</button>
+    <button id="p10" onclick="PickPreset 10">10m</button>
+    <button id="p15" onclick="PickPreset 15">15m</button>
+    <button id="p25" onclick="PickPreset 25">25m</button>
+    <input id="customMins" type="text" value="5" title="Minutes" onkeypress="CustomInputKeyPress"/>
+  </div>
+  <div id="timerDisplay" class="timer-val">05:00</div>
+  <div id="timerStatus" class="timer-status">Ready</div>
+  <div class="row">
+    <button id="startBtn" class="start" onclick="StartTimer">Start</button>
+    <button id="pauseBtn" onclick="PauseTimer" disabled="disabled">Pause</button>
+    <button onclick="ResetTimer">Reset</button>
+  </div>
+
+  <div id="alertBox" class="alert-banner">
+    Time's up!
+    <div class="row">
+      <button onclick="RestartTimer">Restart</button>
+      <button onclick="DismissAlert">Dismiss</button>
+    </div>
+  </div>
+</body></html>
